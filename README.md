@@ -7,6 +7,8 @@ donnée issue de fuites, aucun contournement de restriction d'accès.
 Stack : **Next.js (App Router)** + routes API en JavaScript. Déployable sur
 **Vercel** en un clic.
 
+![Recherche "octocat" avec résultats — vue graphe](docs/screenshot.png)
+
 ## Sources intégrées
 
 | Connecteur | Entrée | Accès |
