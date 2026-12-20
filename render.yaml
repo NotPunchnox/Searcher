@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: searcher
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: frankfurt
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      # Tune if needed:
+      # - key: NMAP_TOP_PORTS
+      #   value: "50"
+      # - key: MAIGRET_TOP_SITES
+      #   value: "300"
+    healthCheckPath: /
