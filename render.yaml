@@ -10,9 +10,14 @@ services:
         value: production
       - key: NEXT_TELEMETRY_DISABLED
         value: "1"
-      # Tune if needed:
-      # - key: NMAP_TOP_PORTS
-      #   value: "50"
-      # - key: MAIGRET_TOP_SITES
-      #   value: "300"
+      # Free plan = 512MB RAM / shared CPU. Keep the heavy subprocess
+      # connectors (maigret, nmap) light so they never get OOM-killed and
+      # take the whole service down mid-search. Raise these only if you
+      # upgrade the instance type.
+      - key: MAIGRET_TOP_SITES
+        value: "40"
+      - key: NMAP_TOP_PORTS
+        value: "30"
+      - key: CONNECTOR_TIMEOUT_MS
+        value: "40000"
     healthCheckPath: /
