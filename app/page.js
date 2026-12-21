@@ -196,6 +196,8 @@ export default function Home() {
   const [progress, setProgress] = useState(null); // {done,total} while streaming
   const [liveSeeds, setLiveSeeds] = useState([]); // results streamed in, live
   const [showExamples, setShowExamples] = useState(true);
+  const [stopped, setStopped] = useState(false); // search interrupted by the user
+  const abortRef = useRef(null);
   const currentSearchId = useRef(null);
   const didAutoRun = useRef(false);
 
@@ -269,9 +271,14 @@ export default function Home() {
     setProgress(null);
     setLiveSeeds([]);
     setDiff(null);
+    setStopped(false);
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     try {
-      const res = await fetch(`/api/search/stream?${streamParams(q).toString()}`);
+      const res = await fetch(`/api/search/stream?${streamParams(q).toString()}`, {
+        signal: controller.signal,
+      });
       if (!res.ok || !res.body) throw new Error("Erreur serveur");
 
       const reader = res.body.getReader();
@@ -355,12 +362,30 @@ export default function Home() {
       }
       if (buf.trim()) handle(JSON.parse(buf.trim()));
     } catch (err) {
-      setError(err.message);
+      // A user stop is not an error: the partial results stay on screen.
+      if (controller.signal.aborted) setStopped(true);
+      else setError(err.message);
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setLoading(false);
       setProgress(null);
     }
   }
+
+  function stopSearch() {
+    abortRef.current?.abort();
+  }
+
+  // Échap stops a running search.
+  useEffect(() => {
+    if (!loading) return;
+    const onKey = (e) => e.key === "Escape" && stopSearch();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [loading]);
+
+  // Leaving the page aborts the stream so the server stops working for nobody.
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   // AMPLIFY: run a new search on a node's value and merge it into the live graph,
   // collapsing the new seed into the clicked node and tying shared entities.
@@ -439,7 +464,11 @@ export default function Home() {
     title: p.place,
     lines: [p.resolved, ...p.results.map((r) => `· ${r.title} (${r.source})`)],
   }));
-  const showLanding = !data && !loading && !error;
+  const showLanding = !data && !loading && !error && !stopped;
+  const partialCount = liveSeeds.reduce(
+    (n, s) => n + s.groups.reduce((m, g) => m + g.results.length, 0),
+    0
+  );
 
   return (
     <div className="wrap">
@@ -461,9 +490,18 @@ export default function Home() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button type="submit" disabled={loading}>
-          {loading ? <span className="spinner" /> : "exec"}
-        </button>
+        {loading ? (
+          <button
+            type="button"
+            className="stop-btn"
+            onClick={stopSearch}
+            title="Arrêter la recherche (Échap)"
+          >
+            <span className="spinner" /> stop
+          </button>
+        ) : (
+          <button type="submit">exec</button>
+        )}
       </form>
 
       <div className="options">
@@ -639,7 +677,23 @@ export default function Home() {
         <ProgressPanel progress={progress} seeds={liveSeeds} />
       ) : null}
 
-      {loading && liveSeeds.length ? (
+      {stopped && !loading ? (
+        <div className="stopped-banner">
+          <span>
+            recherche interrompue —{" "}
+            {partialCount === 0
+              ? "aucun résultat reçu"
+              : `${partialCount} résultat${partialCount > 1 ? "s" : ""} partiel${
+                  partialCount > 1 ? "s" : ""
+                } conservé${partialCount > 1 ? "s" : ""}`}
+          </span>
+          <button type="button" onClick={() => search(null, query)}>
+            relancer
+          </button>
+        </div>
+      ) : null}
+
+      {(loading || stopped) && liveSeeds.length ? (
         <div className="live-results">
           {renderSeedSections(liveSeeds, liveSeeds.length > 1, search, null)}
         </div>

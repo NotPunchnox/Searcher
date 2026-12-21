@@ -78,10 +78,59 @@ automatiquement à partir de la requête (`lib/utils.js`, `classifyQuery`).
 
 Le connecteur de présence n'inclut une plateforme que si l'existence d'un compte
 y est **confirmable de façon déterministe** (API officielle ou vrai HTTP 404) :
-GitLab, Keybase, Dev.to, Chess.com, Mastodon. Les sites qui renvoient `200` même
-pour un profil inexistant (TikTok, Telegram, Instagram, Steam, Pinterest…) sont
+GitLab, Keybase, Dev.to, Chess.com, Mastodon, Bluesky, Gitea, Codeberg, Hugging
+Face, crates.io, npm, Docker Hub, Duolingo, HackerOne, SourceForge… (24 au total).
+Les sites qui renvoient `200` même pour un profil inexistant (TikTok, Telegram,
+Instagram, Steam, Pinterest, PyPI, Twitch…) sont
 **volontairement exclus** : on ne peut pas les vérifier sans deviner, et deviner
 produit des faux positifs.
+
+### Recherche par nom
+
+Les sources nominatives (Wikipedia, Wikidata, OpenLibrary, ORCID, INPI/RNE,
+décès INSEE) ne gardent qu'un résultat portant **tous les mots du nom** (ordre et
+accents libres), les noms exacts en premier. Le connecteur « Pseudos dérivés du
+nom » essaie les pseudos usuels (`prenomnom`, `prenom.nom`, `pnom`…) et ne garde
+que les comptes prouvés ; un compte dont le nom affiché correspond passe en
+confiance haute.
+
+### Croisement des sources (score 0–100)
+
+À la fin de chaque recherche (`lib/correlate.js`), chaque résultat reçoit un score
+dont **chaque point est justifié** : nom affiché identique au nom recherché, même
+photo de profil qu'un autre compte (empreinte perceptuelle dHash via `sharp`,
+`lib/avatars.js`), profils qui se citent l'un l'autre, même site web ou email,
+même nom affiché sur plusieurs plateformes, ville / employeur fournis en contexte
+(filtres → contexte) mentionnés, ou au contraire localisation différente. La vue
+**synthèse** classe tous les résultats par score.
+
+Les profils publics des comptes confirmés (bio, site, localisation, liens, preuves
+Keybase, comptes vérifiés Gravatar…) sont lus dans la même requête que la
+vérification (`lib/profile.js`) ; les identifiants qu'ils révèlent sont proposés
+comme **pistes** et relancés automatiquement en deep search.
+
+### Carte, rapport, suivi
+
+- **Carte** : les lieux cités (localisation des profils, lieux de naissance/décès,
+  siège des entreprises) sont géocodés via Photon (OpenStreetMap, `lib/geo.js`).
+- **Rapport** : export JSON ou rapport imprimable (→ PDF), avec source et date de
+  collecte de chaque élément (`lib/report.js`).
+- **Suivi** : relancer une même recherche affiche les résultats nouveaux et
+  disparus depuis la précédente (stocké dans le navigateur).
+
+### Fichier / image (`/fichier`)
+
+Extraction de métadonnées **dans le navigateur** (le fichier n'est pas envoyé) :
+EXIF / GPS / XMP / IPTC des photos (avec carte du lieu de prise de vue), Info et
+XMP des PDF, propriétés des documents Office / LibreOffice (auteurs, société,
+historique). Une URL publique peut aussi être analysée : le serveur la récupère
+via `/api/file`, qui refuse les adresses internes ou privées (protection SSRF).
+Recherche inversée d'image vers Google Lens, Bing, Yandex et TinEye, aussi
+proposée sur chaque avatar trouvé.
+
+La reconnaissance faciale (identifier une personne à partir de son visage) n'est
+volontairement **pas** intégrée : c'est un traitement de données biométriques
+(art. 9 RGPD) qui permet de pister des inconnus.
 
 ### Pourquoi pas Pages Jaunes / Facebook
 
@@ -114,6 +163,10 @@ Puis ouvrir http://localhost:3000.
 
 - `GITHUB_TOKEN` — monte la limite de 60 à 5000 req/h (aucun scope requis).
 - `HIBP_API_KEY` — active le connecteur HaveIBeenPwned (API payante).
+- `SEARCHER_CONTACT` — URL ou adresse ajoutée au User-Agent ; Wikimedia limite
+  fortement les clients qui ne s'identifient pas.
+- `FETCH_CACHE_TTL_MS` (défaut 10 min) et `FETCH_PER_HOST` (défaut 6) — cache des
+  réponses et requêtes simultanées par site (`safeFetch`, retry auto sur HTTP 429).
 
 L'application fonctionne sans aucune clé ; ces connecteurs sont simplement plus
 riches ou mieux limités avec une clé.
@@ -126,6 +179,16 @@ vercel
 ```
 
 Ajoutez les variables d'environnement dans le dashboard Vercel si besoin.
+
+## Tests
+
+```bash
+npm test        # tests unitaires hors ligne (noms, pistes, dHash, score…)
+npm run bench   # banc d'essai réel : rappel / précision sur des requêtes de référence
+```
+
+Lancer `npm run bench` avant et après la modification d'un connecteur montre si
+les résultats s'améliorent ou se dégradent.
 
 ## Architecture
 

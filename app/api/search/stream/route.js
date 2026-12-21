@@ -36,6 +36,8 @@ export async function GET(request) {
         // The final "done" payload already carries the analysis.
         const result = await deepSearch(opts.q, {
           ...opts,
+          // The client closing the stream (stop button) ends the search early.
+          signal: request.signal,
           onEvent: (e) => e.type !== "analysis" && send(e),
         });
         send({ type: "done", ...buildPayload(opts, result, started) });

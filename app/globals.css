@@ -1482,3 +1482,34 @@ a:hover {
   margin-top: 12px;
 }
 .meta-raw summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 14px; }
+
+/* Stop button + interrupted-search banner */
+.searchbar button.stop-btn {
+  background: var(--danger);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.searchbar button.stop-btn:hover { filter: brightness(1.1); background: var(--danger); }
+.stopped-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--subtext);
+}
+.stopped-banner button {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.stopped-banner button:hover { border-color: var(--accent); }
