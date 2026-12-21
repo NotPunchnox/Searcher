@@ -176,6 +176,58 @@ function ProgressPanel({ progress, seeds }) {
   );
 }
 
+const CONF_LABEL = { high: "probable", medium: "possible", low: "faible" };
+
+// Real names and emails found behind the searched handle, ranked by how many
+// sources agree. Each value is a new search.
+function IdentityPanel({ identity, onSearch }) {
+  const names = identity?.names || [];
+  const emails = identity?.emails || [];
+  if (!names.length && !emails.length) return null;
+  const row = (x, type) => (
+    <li key={`${type}:${x.value}`} className={`identity-row conf-${x.confidence}`}>
+      <button
+        type="button"
+        className="identity-value"
+        onClick={() => onSearch(x.value)}
+        title="cliquer pour rechercher"
+      >
+        {x.value}
+      </button>
+      <span className="identity-conf">{CONF_LABEL[x.confidence]}</span>
+      {x.kind ? <span className="identity-kind">{x.kind}</span> : null}
+      {x.matchesName ? (
+        <span className="identity-kind">cohérent avec « {x.matchesName} »</span>
+      ) : null}
+      <span className="identity-src">
+        {x.sources.length} source{x.sources.length > 1 ? "s" : ""} : {x.sources.join(", ")}
+      </span>
+    </li>
+  );
+  return (
+    <div className="identity">
+      <h2>identité probable derrière le pseudo</h2>
+      {names.length ? (
+        <>
+          <h3>nom / prénom</h3>
+          <ul>{names.map((x) => row(x, "name"))}</ul>
+        </>
+      ) : null}
+      {emails.length ? (
+        <>
+          <h3>email</h3>
+          <ul>{emails.map((x) => row(x, "email"))}</ul>
+        </>
+      ) : null}
+      <p className="identity-note">
+        Déduit des noms affichés sur les comptes trouvés, des commits publics et des clés PGP. Un
+        même pseudo peut appartenir à plusieurs personnes : seules les valeurs recoupées par
+        plusieurs sources sont fiables.
+      </p>
+    </div>
+  );
+}
+
 export default function Home() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
@@ -782,6 +834,8 @@ export default function Home() {
               ) : null}
             </div>
           ) : null}
+
+          <IdentityPanel identity={data.identity} onSearch={(v) => search(null, v)} />
 
           {data.identifiers?.length ? (
             <div className="leads">

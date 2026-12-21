@@ -29,6 +29,7 @@ Stack : **Next.js (App Router)** + routes API en JavaScript. Déployable sur
 | ORCID | nom | API officielle |
 | INPI / RNE (entreprises FR) | nom | open data officiel |
 | Présence multi-plateformes | username | API officielles / vrai 404 |
+| Identité (commits & clés) | username | pages publiques GitHub, GitLab, Keybase |
 
 Le connecteur de présence couvre : GitLab, Keybase, Dev.to, Chess.com,
 Mastodon, Lichess, npm, Docker Hub, Codewars.
@@ -93,6 +94,26 @@ accents libres), les noms exacts en premier. Le connecteur « Pseudos dérivés 
 nom » essaie les pseudos usuels (`prenomnom`, `prenom.nom`, `pnom`…) et ne garde
 que les comptes prouvés ; un compte dont le nom affiché correspond passe en
 confiance haute.
+
+### Du pseudo au nom et à l'email
+
+Pour un pseudo, le connecteur « Identité (commits & clés) » lit ce que la
+personne a elle-même publié :
+
+- l'auteur (`Nom <email>`) de ses commits publics sur GitHub, via les pages
+  web et les fichiers `.patch` : pas de jeton nécessaire, pas de quota API
+  consommé. Seuls les commits dont le compte est l'unique auteur sont lus, et
+  pas les fusions (leur `.patch` contient les commits d'autres personnes) ;
+- les identités des clés PGP publiques (`github.com/<pseudo>.gpg`,
+  `gitlab.com/<pseudo>.gpg`) ;
+- le nom complet des profils GitLab et Keybase.
+
+Le bloc « identité probable » regroupe ensuite ces valeurs avec les noms
+affichés de tous les comptes trouvés, et les classe par nombre de sources
+concordantes. Un email dont la partie locale reprend un nom trouvé est signalé
+comme cohérent. Les adresses `noreply` sont ignorées. Un même pseudo peut
+appartenir à plusieurs personnes : une valeur vue sur une seule plateforme
+reste « possible » ou « faible ».
 
 ### Croisement des sources (score 0–100)
 
