@@ -1,6 +1,17 @@
 import { faviconFor } from "@/lib/favicon.js";
+import { reverseSearchLinks } from "@/lib/reverse-image.js";
 
-export default function ResultCard({ item }) {
+export function ScoreBadge({ score }) {
+  if (typeof score !== "number") return null;
+  const level = score >= 70 ? "high" : score >= 40 ? "medium" : "low";
+  return (
+    <span className={`score score-${level}`} title="score de croisement (0–100)">
+      {score}
+    </span>
+  );
+}
+
+export default function ResultCard({ item, isNew = false, showGroup = false }) {
   const fields = Object.entries(item.fields || {}).filter(
     ([, v]) => v !== null && v !== undefined && v !== ""
   );
@@ -9,7 +20,7 @@ export default function ResultCard({ item }) {
   const icon = photo || faviconFor(item.url);
 
   return (
-    <div className="card">
+    <div className={`card ${isNew ? "card-new" : ""}`}>
       {icon ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -30,7 +41,9 @@ export default function ResultCard({ item }) {
           ) : (
             item.title
           )}
+          {isNew ? <span className="new-tag">nouveau</span> : null}
         </p>
+        {showGroup && item.group ? <p className="card-source">via {item.group}</p> : null}
         {item.subtitle ? <p className="subtitle">{item.subtitle}</p> : null}
         {fields.length > 0 ? (
           <div className="fields">
@@ -42,8 +55,35 @@ export default function ResultCard({ item }) {
             ))}
           </div>
         ) : null}
+        {item.evidence?.length ? (
+          <ul className="evidence">
+            {item.evidence.map((e, i) => (
+              <li key={i} className={e.startsWith("-") ? "neg" : ""}>
+                {e}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {photo && /^https?:\/\//.test(photo) ? (
+          <p className="reverse">
+            <span className="k">photo ↺</span>
+            {reverseSearchLinks(photo).map((l) => (
+              <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer">
+                {l.label}
+              </a>
+            ))}
+          </p>
+        ) : null}
+        {item.fetchedAt ? (
+          <p className="fetched">
+            collecté le {new Date(item.fetchedAt).toLocaleString("fr-FR")}
+          </p>
+        ) : null}
       </div>
-      <span className={`badge ${item.confidence}`}>{item.confidence}</span>
+      <div className="card-badges">
+        <ScoreBadge score={item.score} />
+        <span className={`badge ${item.confidence}`}>{item.confidence}</span>
+      </div>
     </div>
   );
 }

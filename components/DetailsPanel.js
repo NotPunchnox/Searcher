@@ -1,4 +1,5 @@
 import { faviconFor } from "@/lib/favicon.js";
+import { ScoreBadge } from "@/components/ResultCard.js";
 
 export default function DetailsPanel({ node, onClose, onExpand, expanding }) {
   if (!node) {
@@ -56,6 +57,16 @@ export default function DetailsPanel({ node, onClose, onExpand, expanding }) {
           ))}
         </div>
       ) : null}
+      {node.evidence?.length ? (
+        <ul className="evidence">
+          {node.evidence.map((e, i) => (
+            <li key={i} className={e.startsWith("-") ? "neg" : ""}>
+              {e}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <ScoreBadge score={node.score} />
       {node.confidence ? (
         <span className={`badge ${node.confidence}`}>{node.confidence}</span>
       ) : null}

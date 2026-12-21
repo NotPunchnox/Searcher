@@ -2,12 +2,17 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import ResultCard from "@/components/ResultCard.js";
 import Graph from "@/components/Graph.js";
 import DetailsPanel from "@/components/DetailsPanel.js";
 import SiteHeader from "@/components/SiteHeader.js";
 import { CATEGORIES } from "@/lib/categories.js";
-import { addHistory } from "@/lib/history.js";
+import { addHistory, diffAndSaveSnapshot, resultKey, fmtTime } from "@/lib/history.js";
+import { exportJson, openReport } from "@/lib/report.js";
+
+// Leaflet needs the browser: never render the map on the server.
+const MapView = dynamic(() => import("@/components/MapView.js"), { ssr: false });
 
 const OPTIONS = [
   {
@@ -54,7 +59,9 @@ const CAPABILITIES = [
   { icon: "[//]", title: "domaine", desc: "DNS, RDAP/WHOIS, crt.sh, Shodan, Wayback, métadonnées du site." },
   { icon: "[#]", title: "téléphone", desc: "indicatif pays, type de ligne (FR) + pivots PhoneInfoga / Epieos." },
   { icon: "[::]", title: "ip / réseau", desc: "scan de ports & services nmap (actif, sur autorisation)." },
-  { icon: "[»]", title: "nom / personne", desc: "INPI/RNE, décès INSEE (matchID), Wikidata, Wikipedia, ORCID ; affine avec un code postal." },
+  { icon: "[»]", title: "nom / personne", desc: "INPI/RNE, décès INSEE (matchID), Wikidata, Wikipedia, ORCID, pseudos dérivés du nom ; affine avec code postal, ville, employeur." },
+  { icon: "[≡]", title: "croisement", desc: "score 0–100 justifié : même avatar, profils liés, même nom affiché, ville/employeur correspondants ; carte des lieux." },
+  { icon: "[◎]", title: "fichier / image", desc: "métadonnées EXIF/GPS, PDF, Office (dans le navigateur) + recherche inversée d'image." },
 ];
 
 function SiteShot({ domain }) {
@@ -90,7 +97,7 @@ function SiteShot({ domain }) {
 }
 
 // Shared list rendering, used both live (while streaming) and for final results.
-function renderSeedSections(seedsArr, multi, onSearch) {
+function renderSeedSections(seedsArr, multi, onSearch, newKeys) {
   return seedsArr.map((s, i) => (
     <div className="seed-section" key={i}>
       {multi ? <h2 className="seed-title">{s.query}</h2> : null}
@@ -130,9 +137,11 @@ function renderSeedSections(seedsArr, multi, onSearch) {
       {s.groups.map((g) => (
         <div className="group" key={g.name}>
           <h2>{g.name}</h2>
-          {g.results.map((item, j) => (
-            <ResultCard key={j} item={item} />
-          ))}
+          {[...g.results]
+            .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+            .map((item, j) => (
+              <ResultCard key={j} item={item} isNew={!!newKeys?.has(resultKey(item))} />
+            ))}
         </div>
       ))}
     </div>
@@ -178,7 +187,10 @@ export default function Home() {
   const [scan, setScan] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [cats, setCats] = useState([]);
-  const [view, setView] = useState("graph");
+  const [view, setView] = useState("rank");
+  const [city, setCity] = useState("");
+  const [org, setOrg] = useState("");
+  const [diff, setDiff] = useState(null); // changes since the previous identical search
   const [selected, setSelected] = useState(null);
   const [expandingId, setExpandingId] = useState(null);
   const [progress, setProgress] = useState(null); // {done,total} while streaming
@@ -226,12 +238,7 @@ export default function Home() {
   }
 
   async function runQuery(q) {
-    const params = new URLSearchParams({ q });
-    if (deep) params.set("deep", "1");
-    if (!variants) params.set("vars", "0");
-    if (scan) params.set("scan", "1");
-    if (cats.length) params.set("cats", cats.join(","));
-    const res = await fetch(`/api/search?${params.toString()}`);
+    const res = await fetch(`/api/search?${streamParams(q).toString()}`);
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || "Erreur serveur");
     return json;
@@ -243,6 +250,8 @@ export default function Home() {
     if (!variants) params.set("vars", "0");
     if (scan) params.set("scan", "1");
     if (cats.length) params.set("cats", cats.join(","));
+    if (city.trim()) params.set("city", city.trim());
+    if (org.trim()) params.set("org", org.trim());
     return params;
   }
 
@@ -259,6 +268,7 @@ export default function Home() {
     setSelected(null);
     setProgress(null);
     setLiveSeeds([]);
+    setDiff(null);
 
     try {
       const res = await fetch(`/api/search/stream?${streamParams(q).toString()}`);
@@ -285,24 +295,31 @@ export default function Home() {
             setProgress({ done: ev.done, total: ev.total });
             break;
           case "group":
-            setLiveSeeds((prev) => {
-              const next = [...prev];
-              const s = next[ev.seedIndex];
-              if (s) s.groups = [...s.groups, ev.group];
-              return next;
-            });
+            setLiveSeeds((prev) =>
+              prev.map((s, idx) =>
+                idx === ev.seedIndex ? { ...s, groups: [...s.groups, ev.group] } : s
+              )
+            );
             break;
           case "variant":
-            setLiveSeeds((prev) => {
-              const next = [...prev];
-              const s = next[ev.seedIndex];
-              if (s) s.variants = [...s.variants, ev.variant];
-              return next;
-            });
+            setLiveSeeds((prev) =>
+              prev.map((s, idx) =>
+                idx === ev.seedIndex
+                  ? { ...s, variants: [...s.variants, ev.variant] }
+                  : s
+              )
+            );
             break;
           case "done":
             setData(ev);
             setGraph(ev.graph);
+            setDiff(
+              diffAndSaveSnapshot(
+                ev.query,
+                ev.context,
+                ev.seeds.flatMap((s) => s.groups.flatMap((g) => g.results))
+              )
+            );
             addHistory({
               id: currentSearchId.current,
               query: ev.query,
@@ -415,6 +432,13 @@ export default function Home() {
     0
   );
   const sourceCount = seeds.reduce((n, s) => n + s.groups.length, 0);
+  const newKeys = diff ? new Set(diff.added) : null;
+  const mapPoints = (data?.places || []).map((p) => ({
+    lat: p.lat,
+    lon: p.lon,
+    title: p.place,
+    lines: [p.resolved, ...p.results.map((r) => `· ${r.title} (${r.source})`)],
+  }));
   const showLanding = !data && !loading && !error;
 
   return (
@@ -490,6 +514,13 @@ export default function Home() {
         </div>
         <div className="viewtabs">
           <button
+            className={view === "rank" ? "active" : ""}
+            onClick={() => setView("rank")}
+            type="button"
+          >
+            synthèse
+          </button>
+          <button
             className={view === "graph" ? "active" : ""}
             onClick={() => setView("graph")}
             type="button"
@@ -502,6 +533,13 @@ export default function Home() {
             type="button"
           >
             liste
+          </button>
+          <button
+            className={view === "map" ? "active" : ""}
+            onClick={() => setView("map")}
+            type="button"
+          >
+            carte
           </button>
         </div>
       </div>
@@ -532,6 +570,27 @@ export default function Home() {
               ) : null}
             </div>
           </div>
+          <div className="adv-row">
+            <span className="adv-label">contexte</span>
+            <div className="adv-ctx">
+              <input
+                placeholder="ville (ex. Brest)"
+                value={city}
+                maxLength={80}
+                onChange={(e) => setCity(e.target.value)}
+              />
+              <input
+                placeholder="employeur / école"
+                value={org}
+                maxLength={80}
+                onChange={(e) => setOrg(e.target.value)}
+              />
+            </div>
+          </div>
+          <p className="adv-hint">
+            // le contexte départage les homonymes : les résultats qui le mentionnent
+            montent, ceux localisés ailleurs descendent
+          </p>
           <p className="adv-hint">
             {cats.length
               ? "// seules les catégories sélectionnées sont interrogées"
@@ -582,7 +641,7 @@ export default function Home() {
 
       {loading && liveSeeds.length ? (
         <div className="live-results">
-          {renderSeedSections(liveSeeds, liveSeeds.length > 1, search)}
+          {renderSeedSections(liveSeeds, liveSeeds.length > 1, search, null)}
         </div>
       ) : null}
 
@@ -600,7 +659,7 @@ export default function Home() {
             ))}
           </div>
           <p className="landing-more">
-            <Link href="/sources">→ voir les 25 connecteurs</Link> ·{" "}
+            <Link href="/sources">→ voir les connecteurs</Link> ·{" "}
             <Link href="/about">→ cadre légal</Link>
           </p>
         </div>
@@ -630,9 +689,78 @@ export default function Home() {
             {graph?.nodes.length || 0} nœud(s)
             {data.variantCount ? ` · ${data.variantCount} pseudo(s) similaire(s)` : ""}
             {data.deep ? ` · ${data.pivotCount} pivot(s)` : ""} · {data.tookMs} ms
+            <span className="export">
+              <button type="button" onClick={() => openReport(data)}>
+                rapport PDF
+              </button>
+              <button type="button" onClick={() => exportJson(data)}>
+                JSON
+              </button>
+            </span>
           </p>
 
-          {view === "graph" ? (
+          {diff ? (
+            <div className="diff-banner">
+              depuis la recherche du {fmtTime(diff.previousTs)} :{" "}
+              <strong>{diff.added.length}</strong> nouveau(x) ·{" "}
+              <strong>{diff.removed.length}</strong> disparu(s)
+              {diff.removed.length ? (
+                <details>
+                  <summary>voir les résultats disparus</summary>
+                  <ul>
+                    {diff.removed.map((r) => (
+                      <li key={`${r.source}|${r.title}|${r.url}`}>
+                        {r.title} <span className="muted-inline">({r.source})</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
+
+          {data.identifiers?.length ? (
+            <div className="leads">
+              <h2>pistes extraites des profils</h2>
+              <div className="lead-list">
+                {data.identifiers.map((l) => (
+                  <button
+                    type="button"
+                    key={`${l.type}:${l.value}`}
+                    className="lead"
+                    title={`vu sur ${l.from.join(", ")} — cliquer pour rechercher`}
+                    onClick={() => search(null, l.value)}
+                  >
+                    <span className="lead-type">{l.type}</span> {l.value}
+                    {l.platform ? <span className="lead-plat"> · {l.platform}</span> : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {view === "rank" ? (
+            totalResults === 0 ? (
+              <p className="empty">Aucun résultat sur les sources publiques.</p>
+            ) : (
+              <div className="ranking">
+                {(data.ranking || []).map((item) => (
+                  <ResultCard
+                    key={item.id}
+                    item={item}
+                    showGroup
+                    isNew={!!newKeys?.has(resultKey(item))}
+                  />
+                ))}
+              </div>
+            )
+          ) : view === "map" ? (
+            mapPoints.length ? (
+              <MapView points={mapPoints} />
+            ) : (
+              <p className="empty">Aucun lieu exploitable dans les résultats.</p>
+            )
+          ) : view === "graph" ? (
             totalResults === 0 ? (
               <p className="empty">Aucun résultat sur les sources publiques.</p>
             ) : (
@@ -664,7 +792,7 @@ export default function Home() {
           ) : totalResults === 0 ? (
             <p className="empty">Aucun résultat sur les sources publiques.</p>
           ) : (
-            renderSeedSections(seeds, seeds.length > 1, search)
+            renderSeedSections(seeds, seeds.length > 1, search, newKeys)
           )}
         </>
       ) : null}

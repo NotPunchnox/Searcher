@@ -13,6 +13,7 @@ const BANNER = [
 
 const NAV = [
   { href: "/", label: "recherche" },
+  { href: "/fichier", label: "fichier / image" },
   { href: "/history", label: "historique" },
   { href: "/sources", label: "sources" },
   { href: "/about", label: "à propos" },

@@ -1,5 +1,5 @@
 import { deepSearch } from "@/lib/deepsearch.js";
-import { getPivots } from "@/lib/pivots.js";
+import { parseSearchParams, validateQuery, buildPayload } from "@/lib/api.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,18 +7,9 @@ export const maxDuration = 120;
 
 // Streaming search: emits newline-delimited JSON events as the investigation
 // runs, so the client can render results live and show a progress bar.
-// Events: seeds | progress | group | variant | done | error (see deepSearch).
+// Events: seeds | progress | group | variant | analysis | done | error.
 export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const q = searchParams.get("q") || "";
-  const deep = searchParams.get("deep") === "1";
-  const variants = searchParams.get("vars") !== "0";
-  const scan = searchParams.get("scan") === "1";
-  const categories = (searchParams.get("cats") || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
+  const opts = parseSearchParams(new URL(request.url).searchParams);
   const encoder = new TextEncoder();
   const started = Date.now();
 
@@ -34,55 +25,20 @@ export async function GET(request) {
         }
       };
 
-      if (!q.trim()) {
-        send({ type: "error", error: "Requête vide." });
-        controller.close();
-        return;
-      }
-      if (q.length > 400) {
-        send({ type: "error", error: "Requête trop longue." });
+      const invalid = validateQuery(opts.q);
+      if (invalid) {
+        send({ type: "error", error: invalid });
         controller.close();
         return;
       }
 
       try {
-        const result = await deepSearch(q, {
-          deep,
-          variants,
-          scan,
-          categories,
-          onEvent: send,
+        // The final "done" payload already carries the analysis.
+        const result = await deepSearch(opts.q, {
+          ...opts,
+          onEvent: (e) => e.type !== "analysis" && send(e),
         });
-
-        // External-tool pivots, merged across seeds (same as the plain endpoint).
-        const pivotMap = new Map();
-        for (const s of result.seeds) {
-          if (!s.kinds.length) continue;
-          for (const grp of getPivots({ kinds: s.kinds, parts: s.parts })) {
-            const existing = pivotMap.get(grp.category) || [];
-            const seen = new Set(existing.map((t) => t.url));
-            for (const t of grp.tools) if (!seen.has(t.url)) existing.push(t);
-            pivotMap.set(grp.category, existing);
-          }
-        }
-        const pivots = [...pivotMap.entries()].map(([category, tools]) => ({
-          category,
-          tools,
-        }));
-
-        send({
-          type: "done",
-          query: q,
-          deep,
-          variants,
-          scan,
-          seeds: result.seeds,
-          pivotCount: result.pivotCount,
-          variantCount: result.variantCount,
-          tookMs: Date.now() - started,
-          graph: result.graph,
-          pivots,
-        });
+        send({ type: "done", ...buildPayload(opts, result, started) });
       } catch (err) {
         send({ type: "error", error: String(err?.message || err) });
       } finally {
