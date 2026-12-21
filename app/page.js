@@ -493,16 +493,24 @@ export default function Home() {
           onChange={(e) => setQuery(e.target.value)}
         />
         {loading ? (
+          // Distinct keys: if React reused this node, it would turn into the
+          // submit button mid-click and relaunch the search.
           <button
+            key="stop"
             type="button"
             className="stop-btn"
-            onClick={stopSearch}
+            onClick={(e) => {
+              e.preventDefault();
+              stopSearch();
+            }}
             title="Arrêter la recherche (Échap)"
           >
             <span className="spinner" /> stop
           </button>
         ) : (
-          <button type="submit">exec</button>
+          <button key="exec" type="submit">
+            exec
+          </button>
         )}
       </form>
 
