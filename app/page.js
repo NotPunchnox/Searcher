@@ -282,6 +282,8 @@ export default function Home() {
       if (!res.ok || !res.body) throw new Error("Erreur serveur");
 
       const reader = res.body.getReader();
+      // Aborting the fetch does not always end a pending read: cancel it too.
+      controller.signal.addEventListener("abort", () => reader.cancel().catch(() => {}));
       const decoder = new TextDecoder();
       let buf = "";
 
@@ -351,7 +353,7 @@ export default function Home() {
 
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || controller.signal.aborted) break;
         buf += decoder.decode(value, { stream: true });
         let nl;
         while ((nl = buf.indexOf("\n")) >= 0) {
@@ -360,12 +362,12 @@ export default function Home() {
           if (line) handle(JSON.parse(line));
         }
       }
-      if (buf.trim()) handle(JSON.parse(buf.trim()));
+      if (buf.trim() && !controller.signal.aborted) handle(JSON.parse(buf.trim()));
     } catch (err) {
       // A user stop is not an error: the partial results stay on screen.
-      if (controller.signal.aborted) setStopped(true);
-      else setError(err.message);
+      if (!controller.signal.aborted) setError(err.message);
     } finally {
+      if (controller.signal.aborted) setStopped(true);
       if (abortRef.current === controller) abortRef.current = null;
       setLoading(false);
       setProgress(null);
